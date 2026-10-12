@@ -461,6 +461,22 @@ xpc_object_t xpc_dictionary_create(const char* const* keys, const xpc_object_t* 
 	return [[XPC_CLASS(dictionary) alloc] initWithObjects: (XPC_CLASS(object)* const*)values forKeys: keys count: count];
 };
 
+// xpc_dictionary_create_empty() is Apple's public constructor for a dictionary with no key-value
+// pairs (xpc/xpc.h, API_AVAILABLE(macos(11.0))), and Apple's implementation is exactly that
+// operation: a new, empty, mutable dictionary object.  It is spelled out here rather than as
+// xpc_dictionary_create(NULL, NULL, 0) so the empty case reads as itself; the deserializer in this
+// same file builds its result with the identical initializer.
+//
+// WHY IT IS HERE: SymbolicationDT's chained-fixups import table binds _xpc_dictionary_create_empty
+// STRONG and EAGER on the libSystem ordinal (libSystem.B.dylib re-exports libxpc.dylib), so the
+// loader refuses the image until it resolves, whether or not it is ever called.  Measured from the
+// image's own bytes (llvm-objdump --macho --arch=x86_64 --chained-fixups): import 511 of 662,
+// lib_ordinal 13, weak_import 0, and one call site at 0x49fa8.
+XPC_EXPORT
+xpc_object_t xpc_dictionary_create_empty(void) {
+	return [[XPC_CLASS(dictionary) alloc] initWithObjects: NULL forKeys: NULL count: 0];
+};
+
 XPC_EXPORT
 xpc_object_t xpc_dictionary_create_reply(xpc_object_t xorig) {
 	TO_OBJC_CHECKED(dictionary, xorig, orig) {
