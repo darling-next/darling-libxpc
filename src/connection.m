@@ -25,6 +25,7 @@
 #import <xpc/connection.h>
 #include <pthread/pthread.h>
 #include <bootstrap.h>
+#include <string.h>
 #include <xpc/serialization.h>
 #import <objc/runtime.h>
 #include <Block.h>
@@ -243,6 +244,14 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 			xpc_assert(!this->is_cancelled);
 
 			this->is_cancelled = true;
+			// the connection is now invalidated: record WHY, once, for
+			// xpc_connection_copy_invalidation_reason(). An explicit -cancel (or _xref_dispose's
+			// own cancel) has already recorded its own reason by now; anything else -- a remote
+			// peer that went away, libdispatch cancelling the channel itself -- is the generic
+			// case below.
+			if (this->invalidation_reason == NULL) {
+				this->invalidation_reason = strdup("The connection was canceled.");
+			}
 			[self.parentServer removeServerPeer: self]; // server peers should unregister themselves from their parent servers
 			xpc_log_debug(connection, "connection %p: cancelled", self);
 
@@ -584,6 +593,8 @@ OS_OBJECT_USES_XREF_DISPOSE();
 		this->finalizer(this->user_context);
 	}
 
+	free(this->invalidation_reason);
+
 	[super dealloc];
 }
 
@@ -883,6 +894,12 @@ error_out:
 {
 	XPC_THIS_DECL(connection);
 	this->suspension_count = 0;
+	// record the reason before asking libdispatch to cancel the channel: the DISPATCH_MACH_CANCELED
+	// event that follows will not overwrite it, and xpc_connection_copy_invalidation_reason() must
+	// say the client asked for this rather than falling back to the generic text.
+	if (this->invalidation_reason == NULL) {
+		this->invalidation_reason = strdup("The connection was canceled by the client.");
+	}
 	dispatch_mach_cancel(this->mach_ctx);
 }
 
@@ -1346,4 +1363,27 @@ void xpc_connection_set_qos_class_fallback(xpc_connection_t xconn, dispatch_qos_
 XPC_EXPORT
 void xpc_connection_set_qos_class_floor(xpc_connection_t xconn, dispatch_qos_class_t qos_class, int relative_priority) {
 	xpc_stub();
+};
+
+// Apple's public xpc_connection_copy_invalidation_reason() (xpc/connection.h:1035, macOS 12.0+).
+// Its documented contract is the whole implementation: "NULL if the connection has not been
+// invalidated, otherwise a description for why the connection was invalidated". The description is a
+// COPY the caller owns (XPC_WARN_RESULT, `copy` in the name), so it is strdup'd here and freed by the
+// caller.
+//
+// DVTInstrumentsFoundation is the image that binds this name: 0xb06cc, one call site inside
+// _DTUVSharedServiceFactory, which retains an xpc_connection_t out of a locked field, calls this,
+// strdup-or-null branches on the result and (non-NULL) feeds it to a Swift String(cString:). The
+// connection's own state supplies the answer: the tree records the reason exactly once, at the
+// DISPATCH_MACH_CANCELED transition (the same place it delivers XPC_ERROR_CONNECTION_INVALID) or --
+// for an explicit cancel -- in -cancel before the channel is cancelled. A connection that has not
+// been invalidated has no reason and honestly answers NULL.
+XPC_EXPORT
+char* xpc_connection_copy_invalidation_reason(xpc_connection_t connection) {
+	struct xpc_connection_s* self = (struct xpc_connection_s*)connection;
+
+	if (self->invalidation_reason == NULL) {
+		return NULL;
+	}
+	return strdup(self->invalidation_reason);
 };

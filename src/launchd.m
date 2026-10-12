@@ -187,6 +187,74 @@ bool launch_service_stats_is_enabled_4ppse() {
 	return -1;
 };
 
+//
+// The launch_service_stats family, the NON-4ppse spelling that DVTInstrumentsFoundation demands.
+// =============================================================================
+//
+// These three are DIFFERENT SYMBOLS from the _4ppse trio just above -- Apple's libxpc exports both
+// spellings (verified from the MacOSX SDK's usr/lib/system/libxpc.tbd, which lists
+// `__launch_service_stats_copy_impl` and `__launch_service_stats_copy_4ppse_impl`, and libSystem.B
+// re-exports both), so the three stubs above do NOT answer them by name. DVTInstrumentsFoundation
+// binds all three STRONG and EAGER on the libSystem ordinal, and libxpc.dylib is re-exported by
+// libSystem.B (this tree's libSystem.B.dylib declares /usr/lib/system/libxpc.dylib as a reexport), so
+// the loader will not load the image until the names exist in libxpc.
+//
+// WHAT THE CALLER MEASURABLY DOES (decoded from the image's own bytes, not guessed):
+//   * __launch_service_stats_copy_impl @0x1bcc0, in diagnoseNoXPCResponseReason:
+//       rdi = "com.apple.dt.DTMLModelRunnerService"   (the service's launchd label)
+//       esi = 25 ; rdx = &stackbuf (a >=24-byte out struct the caller zeroes first) ; ecx = 6
+//       the return is tested for ZERO: non-zero logs "Failed to fetch launch_service_stats (%d): %s"
+//       (the int is `%d` and xpc_strerror(int) is the `%s`) and skips the buffer; zero means the
+//       caller goes on to READ that out struct. So zero is a claim the struct was filled.
+//   * _launch_service_stats_enable @0x1c206, in enableLaunchServiceMonitoring:
+//       rdi = the same service label ; esi = 25 ; non-zero logs "Enabling launch_service_stats
+//       failed: %s" (xpc_strerror again), zero logs "launch_service_stats enabled".
+//   * _launch_service_stats_disable @0x1c369, in disableLaunchServiceMonitoring:
+//       rdi = the same service label alone ; same zero/non-zero logging contract.
+//   (The 25 in esi is what the caller passes for this label; its meaning is not pinned down here, so
+//   the parameter is named for what it is -- a caller-supplied selector/type -- rather than guessed
+//   at. The measured ABI shape is what these declarations must match, and it is 4 args for
+//   copy_impl, 2 for enable, 1 for disable.)
+//
+// THE HONEST ANSWER. This tree has NO launch service-stats facility: nothing in libxpc, launchd or
+// anywhere else in the tree collects or stores per-service statistics (a tree-wide search for the
+// name finds only these stubs), and the guest has no launchd that could supply them. A truthful
+// "unavailable" is therefore a NON-ZERO status, and that is not the same thing as fabricating an
+// empty stats struct: returning zero from copy_impl would make the caller read a buffer this guest
+// never filled, exactly the lie the caller's own zero/non-zero test is there to catch. Returning
+// non-zero makes it take its documented failure path -- log and continue -- which is what a headless
+// guest with no stats to report should produce. (The _4ppse trio above answers the same way for the
+// same reason; these are simply the spellings this image actually imports.)
+
+XPC_EXPORT
+int _launch_service_stats_copy_impl(const char* serviceName, int type, void* outStats, int flags) {
+	// no per-service statistics exist in this tree, so the out struct is left untouched and the
+	// caller's zero-check fails as it must; `outStats` is deliberately not written.
+	(void)serviceName;
+	(void)type;
+	(void)outStats;
+	(void)flags;
+	xpc_stub();
+	return -1;
+};
+
+XPC_EXPORT
+int launch_service_stats_enable(const char* serviceName, int type) {
+	// nothing was enabled (there is nothing to enable), so report failure rather than a success that
+	// would have the caller expect statistics to start flowing.
+	(void)serviceName;
+	(void)type;
+	xpc_stub();
+	return -1;
+};
+
+XPC_EXPORT
+int launch_service_stats_disable(const char* serviceName) {
+	(void)serviceName;
+	xpc_stub();
+	return -1;
+};
+
 XPC_EXPORT
 int launch_set_service_enabled(const char* name, bool enabled) {
 	xpc_stub();

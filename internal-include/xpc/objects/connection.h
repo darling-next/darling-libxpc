@@ -91,6 +91,13 @@ struct xpc_connection_s {
 	atomic_intmax_t suspension_count;
 	bool is_cancelled;
 
+	// Set exactly once, when the connection is invalidated (DISPATCH_MACH_CANCELED, or an explicit
+	// -cancel that requested it), and never cleared before dealloc: it is the text
+	// xpc_connection_copy_invalidation_reason() hands back, and Apple documents that call as
+	// returning the reason "why the connection was invalidated" -- so it must not change after the
+	// invalidation and must stay NULL while the connection is still valid.
+	char* invalidation_reason;
+
 	//
 	// other
 	// (each one has it's own explaination)
