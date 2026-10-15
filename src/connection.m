@@ -206,7 +206,12 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 				}
 				[self addServerPeer: serverPeer]; // takes ownership of the server peer connection
 
-				this->event_handler(serverPeer);
+				// Same rule on the listener side: do not invoke a NULL handler for an accepted peer.
+				if (this->event_handler) {
+					this->event_handler(serverPeer);
+				} else {
+					xpc_log_error(connection, "listener %p has no event handler; dropping the accepted peer", self);
+				}
 			} else {
 				XPC_CLASS(dictionary)* dict = nil;
 				audit_token_t* token = NULL;
@@ -230,7 +235,22 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 					[dict setAssociatedAuditToken: token];
 				}
 
-				this->event_handler(dict);
+				// A connection is allowed to have no event handler. A client that only ever sends
+				// synchronously never sets one, and Apple's libxpc answers such a client through the
+				// reply machinery (the waiter), not through this handler. Invoking a NULL handler here is
+				// a crash, and it was a measured one: tests/fcd_sync_send_park_guest.c phase 2 died with
+				// rdi=0 inside this function (the probe sequence ended at "step-handler=0x0" immediately
+				// before the fault, with the message's description showing a presenter notification).
+				// Never call it; report the message by name instead, so that a message arriving here
+				// (which for a synchronous client means an UNSOLICITED one) is never silently lost.
+				if (this->event_handler) {
+					this->event_handler(dict);
+				} else {
+					char* undeliverable = xpc_copy_description(dict);
+					xpc_log_error(connection, "connection %p has no event handler; discarding message %s",
+							self, undeliverable ? undeliverable : "(description failed)");
+					free(undeliverable);
+				}
 			}
 		} break;
 
