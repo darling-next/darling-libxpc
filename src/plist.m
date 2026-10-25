@@ -871,22 +871,43 @@ XPC_CLASS_HEADER(plist_binary_v0_deserializer);
 
 - (XPC_CLASS(string)*)readUTF16String: (const uint8_t*)object
 {
+	XPC_THIS_DECL(plist_binary_v0_deserializer);
 	const uint8_t* bytes = NULL;
-	NSUInteger length = [self readLength: object dataStart: &bytes];
+	NSUInteger characters = [self readLength: object dataStart: &bytes];
 	dispatch_data_t data = NULL;
 	dispatch_data_t transformed = NULL;
 	XPC_CLASS(string)* result = nil;
 
-	if (length == NSUIntegerMax) {
+	if (characters == NSUIntegerMax) {
+		return nil;
+	}
+
+	if (characters == 0) {
+		return [[XPC_CLASS(string) alloc] initWithCString: "" byteLength: 0];
+	}
+
+	// The binary plist string length counts UTF-16 code units, not bytes, and
+	// each code unit is two bytes. Passing the code-unit count here truncated
+	// the sequence (or split a surrogate pair); the transform then failed and
+	// its NULL result was dereferenced. Reject a span outside this plist.
+	if (characters > NSUIntegerMax / 2) {
+		return nil;
+	}
+	NSUInteger length = characters * 2;
+	if ((uintptr_t)bytes < (uintptr_t)this->data || length > this->length ||
+			(uintptr_t)(bytes - this->data) > this->length - length) {
 		return nil;
 	}
 
 	data = dispatch_data_create(bytes, length, NULL, DISPATCH_DATA_DESTRUCTOR_NONE);
 	// how nice of them to have something specifically for this purpose :)
 	transformed = dispatch_data_create_with_transform(data, DISPATCH_DATA_FORMAT_TYPE_UTF16BE, DISPATCH_DATA_FORMAT_TYPE_UTF8);
+	[data release];
+	if (!transformed) {
+		return nil;
+	}
 	result = [[XPC_CLASS(string) alloc] initWithCString: dispatch_data_get_flattened_bytes_4libxpc(transformed) byteLength: dispatch_data_get_size(transformed)];
 	[transformed release];
-	[data release];
 
 	return result;
 }
