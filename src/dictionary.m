@@ -491,6 +491,13 @@ xpc_object_t xpc_dictionary_create_reply(xpc_object_t xorig) {
 		dict.outgoingPort = orig.incomingPort;
 		orig.incomingPort = MACH_PORT_NULL;
 
+		/* Remote-XPC messages have no mach port to answer on: the reply goes back over the
+		 * connection the request arrived on, correlated by the request's message id. */
+		dict.associatedConnection = orig.associatedConnection;
+		dict.replyMsgId = orig.replyMsgId;
+		dict.remoteIsReply = orig.remoteReplyExpected;
+		orig.remoteReplyExpected = false;
+
 		return dict;
 	}
 	return NULL;
@@ -502,6 +509,46 @@ void xpc_dictionary_set_value(xpc_object_t xdict, const char* key, xpc_object_t 
 		[dict setObject: XPC_CAST(object, value) forKey: key];
 	}
 };
+
+@implementation XPC_CLASS(dictionary) (RemoteReply)
+
+- (bool)remoteReplyExpected
+{
+	XPC_THIS_DECL(dictionary);
+	return this->remote_reply_expected;
+}
+
+- (void)setRemoteReplyExpected: (bool)expected
+{
+	XPC_THIS_DECL(dictionary);
+	this->remote_reply_expected = expected;
+}
+
+- (bool)remoteIsReply
+{
+	XPC_THIS_DECL(dictionary);
+	return this->remote_is_reply;
+}
+
+- (void)setRemoteIsReply: (bool)isReply
+{
+	XPC_THIS_DECL(dictionary);
+	this->remote_is_reply = isReply;
+}
+
+- (uint64_t)replyMsgId
+{
+	XPC_THIS_DECL(dictionary);
+	return this->reply_msg_id;
+}
+
+- (void)setReplyMsgId: (uint64_t)msgId
+{
+	XPC_THIS_DECL(dictionary);
+	this->reply_msg_id = msgId;
+}
+
+@end
 
 XPC_EXPORT
 xpc_object_t xpc_dictionary_get_value(xpc_object_t xdict, const char* key) {
@@ -571,13 +618,18 @@ mach_port_t _xpc_dictionary_extract_reply_port(xpc_object_t xdict) {
 
 XPC_EXPORT
 mach_msg_id_t _xpc_dictionary_get_reply_msg_id(xpc_object_t xdict) {
+	TO_OBJC_CHECKED(dictionary, xdict, dict) {
+		return (mach_msg_id_t)dict.replyMsgId;
+	}
 	return -1;
 };
 
 XPC_EXPORT
 void _xpc_dictionary_set_remote_connection(xpc_object_t xdict, xpc_connection_t xconn) {
 	TO_OBJC_CHECKED(dictionary, xdict, dict) {
-		TO_OBJC_CHECKED(connection, xconn, conn) {
+		/* A RemoteXPC connection is a remote-connection object, not an xpc_connection, so accept
+		 * any libxpc object here; the type is what the sender checks when it routes a reply. */
+		TO_OBJC_CHECKED(object, xconn, conn) {
 			dict.associatedConnection = conn;
 		}
 	}
@@ -585,7 +637,9 @@ void _xpc_dictionary_set_remote_connection(xpc_object_t xdict, xpc_connection_t 
 
 XPC_EXPORT
 void _xpc_dictionary_set_reply_msg_id(xpc_object_t xdict, mach_msg_id_t msg_id) {
-
+	TO_OBJC_CHECKED(dictionary, xdict, dict) {
+		dict.replyMsgId = (uint64_t)(uint32_t)msg_id;
+	}
 };
 
 XPC_EXPORT

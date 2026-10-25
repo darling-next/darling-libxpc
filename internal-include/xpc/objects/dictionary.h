@@ -41,7 +41,10 @@ struct xpc_dictionary_s {
 	struct xpc_object_s base;
 	NSUInteger size;
 	LIST_HEAD(, xpc_dictionary_entry_s) head;
-	XPC_CLASS(connection)* associatedConnection;
+	XPC_CLASS(object)* associatedConnection;
+	bool remote_reply_expected;
+	bool remote_is_reply;
+	uint64_t reply_msg_id;
 	mach_port_t incoming_port;
 	mach_port_t outgoing_port;
 	audit_token_t associated_audit_token;
@@ -52,7 +55,17 @@ struct xpc_dictionary_s {
 // this API is modeled after NSMutableDictionary
 
 @property(readonly) NSUInteger count;
-@property(assign) XPC_CLASS(connection)* associatedConnection;
+/* The connection a remote message arrived on, or the connection a reply must go back through. A
+ * RemoteXPC connection is not an xpc_connection (it is a remote-connection object), so this is held
+ * as a plain object reference. */
+@property(assign) XPC_CLASS(object)* associatedConnection;
+
+/* Remote-XPC reply state. A remote message carries no mach send-once right, so the mach-based
+ * expectsReply/isReply tests cannot describe it; these fields do, and the reply id is the message id
+ * of the request being answered. */
+@property(assign) bool remoteReplyExpected;
+@property(assign) bool remoteIsReply;
+@property(assign) uint64_t replyMsgId;
 
 /**
  * The send(-once) port that can be used to reply to the remote peer that sent this dictionary.
