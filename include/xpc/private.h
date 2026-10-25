@@ -109,6 +109,7 @@ void _xpc_dictionary_set_reply_msg_id(xpc_object_t xdict, mach_msg_id_t msg_id);
  */
 void _xpc_dictionary_set_remote_reply_msg_id(xpc_object_t xdict, uint64_t msg_id);
 uint64_t _xpc_dictionary_get_remote_reply_msg_id(xpc_object_t xdict);
+bool _xpc_dictionary_get_remote_reply_expected(xpc_object_t xdict);
 
 typedef void (*xpc_dictionary_applier_f)(const char* key, xpc_object_t value, void* context);
 

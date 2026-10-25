@@ -121,12 +121,14 @@ XPC_CLASS_HEADER(dictionary);
 
 - (BOOL)expectsReply
 {
-	return xpc_mach_port_is_send_once(self.incomingPort);
+	/* The Mach send-once rule stays; a remote-XPC request has no mach port and carries its reply
+	 * state on the transport. */
+	return xpc_mach_port_is_send_once(self.incomingPort) || self.remoteReplyExpected;
 }
 
 - (BOOL)isReply
 {
-	return xpc_mach_port_is_send_once(self.outgoingPort);
+	return xpc_mach_port_is_send_once(self.outgoingPort) || self.remoteIsReply;
 }
 
 - (instancetype)init
@@ -640,6 +642,14 @@ void _xpc_dictionary_set_remote_reply_msg_id(xpc_object_t xdict, uint64_t msg_id
 	TO_OBJC_CHECKED(dictionary, xdict, dict) {
 		dict.replyMsgId = msg_id;
 	}
+};
+
+XPC_EXPORT
+bool _xpc_dictionary_get_remote_reply_expected(xpc_object_t xdict) {
+	TO_OBJC_CHECKED(dictionary, xdict, dict) {
+		return dict.remoteReplyExpected;
+	}
+	return false;
 };
 
 XPC_EXPORT
