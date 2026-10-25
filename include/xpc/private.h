@@ -102,6 +102,14 @@ void _xpc_dictionary_set_remote_connection(xpc_object_t xdict, xpc_connection_t 
 
 void _xpc_dictionary_set_reply_msg_id(xpc_object_t xdict, mach_msg_id_t msg_id);
 
+/*
+ * Remote-XPC reply correlation uses a full 64-bit message id (the wire field is 64-bit), which the
+ * mach_msg_id_t helpers above cannot carry. These are the typed remote-path accessors; the legacy
+ * functions keep their 32-bit Mach IPC ABI untouched.
+ */
+void _xpc_dictionary_set_remote_reply_msg_id(xpc_object_t xdict, uint64_t msg_id);
+uint64_t _xpc_dictionary_get_remote_reply_msg_id(xpc_object_t xdict);
+
 typedef void (*xpc_dictionary_applier_f)(const char* key, xpc_object_t value, void* context);
 
 void xpc_dictionary_apply_f(xpc_object_t xdict, void* context, xpc_dictionary_applier_f applier);

@@ -636,6 +636,21 @@ void _xpc_dictionary_set_remote_connection(xpc_object_t xdict, xpc_connection_t 
 };
 
 XPC_EXPORT
+void _xpc_dictionary_set_remote_reply_msg_id(xpc_object_t xdict, uint64_t msg_id) {
+	TO_OBJC_CHECKED(dictionary, xdict, dict) {
+		dict.replyMsgId = msg_id;
+	}
+};
+
+XPC_EXPORT
+uint64_t _xpc_dictionary_get_remote_reply_msg_id(xpc_object_t xdict) {
+	TO_OBJC_CHECKED(dictionary, xdict, dict) {
+		return dict.replyMsgId;
+	}
+	return 0;
+};
+
+XPC_EXPORT
 void _xpc_dictionary_set_reply_msg_id(xpc_object_t xdict, mach_msg_id_t msg_id) {
 	TO_OBJC_CHECKED(dictionary, xdict, dict) {
 		dict.replyMsgId = (uint64_t)(uint32_t)msg_id;
