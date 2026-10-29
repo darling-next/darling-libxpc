@@ -254,6 +254,13 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 			}
 		} break;
 
+		case DISPATCH_MACH_MESSAGE_SENT: {
+			// The kernel has consumed the sent rights; libdispatch releases the
+			// message after this callback. Do not mach_msg_destroy it: a send
+			// retried after a timeout can now carry MOVE_SEND rather than
+			// COPY_SEND, so destroying it again consumes the connection's right.
+		} break;
+
 		case DISPATCH_MACH_CONNECTED: {
 			// this event is sent even when we get (re)connected
 			xpc_log_debug(connection, "connection %p: connected (with send port %u and receive port %u)", self, this->send_port, this->recv_port);
