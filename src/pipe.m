@@ -209,7 +209,7 @@ out:
 				goto out;
 			}
 
-			*incomingMessage = dict;
+			*incomingMessage = [dict retain];
 
 			status = 0;
 		} else {
@@ -249,7 +249,7 @@ out:
 				goto out;
 			}
 
-			*incomingMessage = dict;
+			*incomingMessage = [dict retain];
 			*replyPort = header->msgh_local_port;
 
 			status = 0;
@@ -581,7 +581,8 @@ retry:
 					goto out;
 				}
 
-				*reply = dict;
+				// The deserializer autoreleases; the pipe transfers a caller-owned reference.
+				*reply = [dict retain];
 
 				status = 0;
 			} else {
