@@ -37,9 +37,15 @@ CTEST_TEARDOWN(array) {
 };
 
 CTEST(array, create_empty) {
-	xpc_object_t array = xpc_array_create(NULL, 0);
+	xpc_object_t array = xpc_array_create_empty();
 	ASSERT_NOT_NULL(array);
+	ASSERT_EQUAL_PTR(XPC_TYPE_ARRAY, xpc_get_type(array));
 	ASSERT_EQUAL_U(0, xpc_array_get_count(array));
+	xpc_object_t value = xpc_int64_create(42);
+	xpc_array_append_value(array, value);
+	xpc_release(value);
+	ASSERT_EQUAL_U(1, xpc_array_get_count(array));
+	ASSERT_EQUAL_U(42, xpc_array_get_int64(array, 0));
 	xpc_release(array);
 };
 

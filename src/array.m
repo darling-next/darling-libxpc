@@ -352,6 +352,14 @@ xpc_object_t xpc_array_create(const xpc_object_t* objects, size_t count) {
 	return [[XPC_CLASS(array) alloc] initWithObjects: (XPC_CLASS(object)* const*)objects count: count];
 };
 
+// The vendored initializer already implements empty mutable arrays. Newer
+// darlinghq libxpc still lacks this public entry point; reuse that implementation
+// with the same ownership convention as xpc_dictionary_create_empty.
+XPC_EXPORT
+xpc_object_t xpc_array_create_empty(void) {
+	return [[XPC_CLASS(array) alloc] initWithObjects: NULL count: 0];
+};
+
 XPC_EXPORT
 void xpc_array_set_value(xpc_object_t xarray, size_t index, xpc_object_t value) {
 	if (index == XPC_ARRAY_APPEND) {
