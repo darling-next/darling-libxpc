@@ -69,7 +69,7 @@ static void server_peer_array_item_dtor(XPC_CLASS(connection)** serverPeer) {
 	[*serverPeer release];
 };
 
-static xpc_connection_reply_context_t* xpc_connection_reply_context_create(xpc_handler_t handler, dispatch_queue_t queue) {
+static xpc_connection_reply_context_t* xpc_connection_reply_context_create(XPC_CLASS(connection)* connection, xpc_handler_t handler, dispatch_queue_t queue) {
 	xpc_connection_reply_context_t* context = malloc(sizeof(xpc_connection_reply_context_t));
 
 	if (queue == NULL) {
@@ -78,6 +78,10 @@ static xpc_connection_reply_context_t* xpc_connection_reply_context_create(xpc_h
 
 	context->handler = Block_copy(handler);
 	context->queue = [queue retain];
+	// Reply queues can outlive the channel's final cancellation callback.
+	// Keep its raw handler context alive without retaining a user reference.
+	context->connection = connection;
+	_os_object_retain_internal(connection);
 
 	xpc_log_debug(connection, "created reply context %p (with handler %p and queue %p)", context, context->handler, context->queue);
 
@@ -88,6 +92,7 @@ static void xpc_connection_reply_context_destroy(xpc_connection_reply_context_t*
 	xpc_log_debug(connection, "destroying reply context %p (with handler %p and queue %p)", context, context->handler, context->queue);
 	Block_release(context->handler);
 	[context->queue release];
+	_os_object_release_internal(context->connection);
 	free(context);
 };
 
@@ -282,7 +287,9 @@ static void dispatch_mach_handler(void* context, dispatch_mach_reason_t reason, 
 			[self.parentServer removeServerPeer: self]; // server peers should unregister themselves from their parent servers
 			xpc_log_debug(connection, "connection %p: cancelled", self);
 
-			this->event_handler(XPC_ERROR_CONNECTION_INVALID);
+			if (this->event_handler) {
+				this->event_handler(XPC_ERROR_CONNECTION_INVALID);
+			}
 
 			// we're never going to call the event handler again, so release it;
 			// if they were holding a reference on us, it gets released
@@ -433,11 +440,13 @@ static void dmxh_async_reply_handler(void* self_context, dispatch_mach_reason_t 
 		case DISPATCH_MACH_ASYNC_WAITER_DISCONNECTED: {
 			xpc_log(connection, "connection %p: async reply handler was informed that we were cancelled while waiting", this);
 			mach_msg_destroy(header);
-			if (this->service_name) {
+			pthread_rwlock_rdlock(&this->activated_lock);
+			if (this->service_name && !this->activation_failed) {
 				result = XPC_ERROR_CONNECTION_INTERRUPTED;
 			} else {
 				result = XPC_ERROR_CONNECTION_INVALID;
 			}
+			pthread_rwlock_unlock(&this->activated_lock);
 		} break;
 
 		default: {
@@ -837,6 +846,19 @@ error_out:
 	xpc_mach_port_release_send(this->send_port);
 	xpc_mach_port_release_receive(this->recv_port);
 	this->activated = false;
+	if (status != BOOTSTRAP_UNKNOWN_SERVICE) {
+		// An RPC failure is not evidence that the service does not exist.
+		return;
+	}
+	// An unknown service is terminal (XPC_ERROR_CONNECTION_INVALID), not an
+	// unactivated channel waiting for a later resume. Cancel before connecting
+	// with no ports so even sends queued before activation are returned as NOT_SENT, never
+	// attempted. connect clears NEVER_CONNECTED and activates the channel:
+	// libdispatch then owns reply disconnection, message cleanup, queue ordering,
+	// and the final CANCELED event just as for any other invalid connection.
+	this->activation_failed = true;
+	dispatch_mach_cancel(this->mach_ctx);
+	dispatch_mach_connect(this->mach_ctx, MACH_PORT_NULL, MACH_PORT_NULL, NULL);
 }
 
 - (BOOL)activate
@@ -845,7 +867,7 @@ error_out:
 
 	// read the value first
 	pthread_rwlock_rdlock(&this->activated_lock);
-	BOOL activated = this->activated;
+	BOOL activated = this->activated || this->activation_failed;
 	pthread_rwlock_unlock(&this->activated_lock);
 
 	if (activated) {
@@ -859,7 +881,7 @@ error_out:
 
 	// make sure we're still not activated
 	// someone else might have tried to acquire the lock for writing at the same time as us
-	if (!(activated = this->activated)) {
+	if (!(activated = this->activated || this->activation_failed)) {
 		// ok, now we're the only one activating
 		[self activateLocked];
 	}
@@ -990,7 +1012,7 @@ error_out:
 			xpc_abort("failed to finalize message");
 		}
 
-		context = xpc_connection_reply_context_create(handler, queue);
+		context = xpc_connection_reply_context_create(self, handler, queue);
 		dispatch_set_context(message, context);
 
 		dispatch_mach_send_with_result_and_async_reply_4libxpc(this->mach_ctx, message, 0, 0, &sendResult, &sendError);

@@ -46,6 +46,7 @@ XPC_IGNORE_DUPLICATE_PROTOCOL_POP;
 typedef struct xpc_connection_reply_context_s {
 	xpc_handler_t handler;
 	dispatch_queue_t queue;
+	XPC_CLASS(connection)* connection;
 } xpc_connection_reply_context_t;
 
 XPC_GENARR_DECL(connection, XPC_CLASS(connection)*, /* non-static */);
@@ -75,6 +76,7 @@ struct xpc_connection_s {
 	//
 	pthread_rwlock_t activated_lock;
 	bool activated;
+	bool activation_failed; // terminal BOOTSTRAP_UNKNOWN_SERVICE; channel activated only to drain cancellation
 	pthread_rwlock_t server_peers_lock;
 	xpc_genarr_connection_t server_peers;
 	pthread_rwlock_t remote_credentials_lock;
